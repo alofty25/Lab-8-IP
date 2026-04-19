@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Course API Pro Tester</title>
+    <style>
+        :root {
+            --primary: #4a90e2; --post: #2ecc71; --put: #f39c12; --delete: #e74c3c; --get: #9b59b6;
+            --bg: #f4f7f6; --disabled: #e0e0e0;
+        }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); padding: 20px; color: #333; }
+        .container { max-width: 900px; margin: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }
+        h1 { grid-column: 1 / -1; text-align: center; color: #2c3e50; }
+
+        label { display: block; margin-top: 15px; font-weight: bold; font-size: 0.85em; text-transform: uppercase; color: #7f8c8d; }
+
+        select, input, textarea {
+            width: 100%; padding: 12px; margin-top: 5px; border: 2px solid #eee;
+            border-radius: 6px; box-sizing: border-box; transition: all 0.3s; font-size: 14px;
+        }
+
+        /* Dimming Logic */
+        input:disabled, textarea:disabled { background-color: var(--disabled); cursor: not-allowed; opacity: 0.6; border-color: #ccc; }
+
+        button {
+            width: 100%; padding: 14px; margin-top: 20px; border: none;
+            border-radius: 6px; cursor: pointer; color: white; font-weight: bold; font-size: 16px;
+        }
+
+        /* Dynamic Button Colors based on Method */
+        .btn-GET { background: var(--get); }
+        .btn-POST { background: var(--post); }
+        .btn-PUT { background: var(--put); }
+        .btn-DELETE { background: var(--delete); }
+
+        .course-item {
+            padding: 12px; border-bottom: 1px solid #eee; cursor: pointer; transition: background 0.2s;
+        }
+        .course-item:hover { background: #f9f9f9; }
+        .course-item small { color: #888; font-family: monospace; }
+
+        #responseLog {
+            margin-top: 10px; font-size: 0.8em; padding: 10px;
+            background: #2d3436; color: #00ff00; border-radius: 4px; min-height: 40px; overflow-x: auto;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🎓 Course API Workbench</h1>
+
+    <div class="card">
+        <h2>Request Builder</h2>
+
+        <label>HTTP Method</label>
+        <select id="httpMethod" onchange="updateUI()">
+            <option value="GET">GET (Fetch All)</option>
+            <option value="POST">POST (Create New)</option>
+            <option value="PUT">PUT (Update Existing)</option>
+            <option value="DELETE">DELETE (Remove)</option>
+        </select>
+
+        <label>Target ID</label>
+        <input type="text" id="courseId" placeholder="Required for PUT/DELETE">
+
+        <label>Course Title</label>
+        <input type="text" id="courseTitle" placeholder="Required for POST/PUT">
+
+        <label>Description</label>
+        <textarea id="courseDesc" rows="3" placeholder="Required for POST/PUT"></textarea>
+
+        <button id="submitBtn" onclick="executeRequest()" class="btn-GET">Send Request</button>
+
+        <label>Last Status</label>
+        <div id="responseLog">Ready...</div>
+    </div>
+
+    <div class="card">
+        <h2>Live Database</h2>
+        <div id="courseList">Loading...</div>
+    </div>
+</div>
+
+<script>
+    const API_URL = 'http://localhost:3000/courses';
+
+    const fields = {
+        method: document.getElementById('httpMethod'),
+        id: document.getElementById('courseId'),
+        title: document.getElementById('courseTitle'),
+        desc: document.getElementById('courseDesc'),
+        btn: document.getElementById('submitBtn'),
+        log: document.getElementById('responseLog'),
+        list: document.getElementById('courseList')
+    };
+
+    // Logic to dim/brighten boxes based on request type
+    function updateUI() {
+        const method = fields.method.value;
+
+        // Disable ID for POST (ID is usually auto-generated) and Global GET
+        fields.id.disabled = (method === 'POST' || method === 'GET');
+
+        // Disable Title/Desc for GET and DELETE
+        const noBody = (method === 'GET' || method === 'DELETE');
+        fields.title.disabled = noBody;
+        fields.desc.disabled = noBody;
+
+        // Update button style
+        fields.btn.className = `btn-${method}`;
+        fields.btn.innerText = `Execute ${method}`;
+    }
+
+    async function executeRequest() {
+        const method = fields.method.value;
+        const id = fields.id.value.trim();
+
+        // Safety check: Don't allow PUT/DELETE without an ID
+        if ((method === 'PUT' || method === 'DELETE') && !id) {
+            fields.log.innerText = "Error: ID required for this method";
+            return;
+        }
+
+        const url = (method === 'POST' || method === 'GET') ? API_URL : `${API_URL}/${id}`;
+
+        const options = {
+            method: method,
+            headers: { 'Content-Type': 'application/json' }
+        };
+
+// ... inside executeRequest()
+        if (method === 'POST' || method === 'PUT') {
+            options.body = JSON.stringify({
+                title: fields.title.value,
+                description: fields.desc.value,
+                code: Date.now().toString() // Temporary fix: sends a unique timestamp as the "code"
+            });
+        }
+
+        try {
+            fields.log.innerText = "Sending...";
+            const res = await fetch(url, options);
+            fields.log.innerText = `Status: ${res.status} ${res.statusText}`;
+
+            if (res.ok) {
+                // 1. Refresh the list so UI is accurate
+                fetchCourses();
+
+                // 2. Clear inputs after ANY successful operation except GET
+                // This prevents the ID from staying in "memory" for the next click
+                if (method !== 'GET') {
+                    clearInputs();
+                    // Optional: set method back to GET after finishing a task
+                    // fields.method.value = 'GET';
+                    // updateUI();
+                }
+            }
+        } catch (err) {
+            fields.log.innerText = "Error: " + err.message;
+        }
+    }
+
+    async function fetchCourses() {
+        try {
+            const res = await fetch(API_URL);
+            const data = await res.json();
+            fields.list.innerHTML = data.map(c => `
+                <div class="course-item" onclick="autoFill('${c._id}', '${c.title}', '${c.description}')">
+                    <strong>${c.title}</strong><br>
+                    <small>${c._id}</small>
+                </div>
+            `).join('');
+        } catch (err) {
+            fields.list.innerHTML = "Backend offline.";
+        }
+    }
+
+    function autoFill(id, title, desc) {
+        fields.id.value = id;
+        fields.title.value = title;
+        fields.desc.value = desc;
+        // Default to PUT when clicking an item
+        fields.method.value = 'PUT';
+        updateUI();
+    }
+
+    function clearInputs() {
+        fields.id.value = '';
+        fields.title.value = '';
+        fields.desc.value = '';
+    }
+
+    // Initialize
+    updateUI();
+    fetchCourses();
+</script>
+
+</body>
+</html>
